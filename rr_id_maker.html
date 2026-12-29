@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RR ID Maker</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<style>
+:root{--ink:#172033;--muted:#65718a;--line:#e4e8ef;--blue:#2457d6;--bg:#f5f7fb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font:15px/1.45 Inter,system-ui,Arial;color:var(--ink)}
+header{background:#111b31;color:white;padding:18px 22px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+header strong{font-size:21px;letter-spacing:.3px}header span{color:#c6d0e4;font-size:13px}
+main{max-width:1180px;margin:22px auto;padding:0 16px;display:grid;grid-template-columns:minmax(290px,390px) 1fr;gap:18px}
+.panel{background:white;border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 4px 18px #1a2a4510}
+h2{font-size:17px;margin:0 0 13px}h3{font-size:14px;margin:18px 0 8px}
+label{display:block;font-size:13px;font-weight:650;margin:11px 0 5px}
+input,select,button{font:inherit}input[type=file],input[type=text],input[type=number],select{width:100%;padding:10px;border:1px solid #d7deea;border-radius:8px;background:white;color:var(--ink)}
+input[type=checkbox]{width:auto}
+button{border:0;border-radius:9px;padding:11px 14px;background:var(--blue);color:white;font-weight:700;cursor:pointer;min-height:42px}
+button.secondary{background:#edf1f8;color:#26334d}button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:9px;align-items:center}.row>*{flex:1}.small{font-size:12px;color:var(--muted)}.hint{background:#f0f5ff;border-radius:9px;padding:10px;color:#31456c;font-size:12px;margin-top:10px}
+#previewWrap{display:flex;align-items:center;justify-content:center;min-height:330px;background:#eef1f6;border-radius:12px;padding:16px;overflow:auto}
+canvas{max-width:100%;height:auto;background:white;box-shadow:0 4px 16px #14213d22;touch-action:none}
+#fieldList{display:grid;gap:8px}.field{border:1px solid var(--line);border-radius:9px;padding:9px;display:grid;grid-template-columns:1fr 72px 72px;gap:7px;align-items:center}.field input{padding:7px}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.status{font-size:13px;margin-top:10px;color:#31456c;white-space:pre-wrap}
+table{border-collapse:collapse;width:100%;font-size:12px;margin-top:10px}td,th{border-bottom:1px solid var(--line);padding:7px;text-align:left;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#records{max-height:220px;overflow:auto}.pill{display:inline-block;background:#eaf0ff;color:#214bb0;border-radius:30px;padding:4px 9px;font-size:12px}
+@media(max-width:800px){main{grid-template-columns:1fr;margin:12px auto}header{padding:15px}header span{display:none}}
+</style></head>
+<body>
+<header><div><strong>RR ID Maker</strong><div class="small" style="color:#c6d0e4">Bulk ID Card Generator</div></div><span>Excel → Design → Preview → Export</span></header>
+<main>
+<section class="panel">
+<h2>1. Upload files</h2>
+<label>Card design – front (JPG / PNG)</label><input id="frontFile" type="file" accept="image/png,image/jpeg">
+<label>Back design (optional)</label><input id="backFile" type="file" accept="image/png,image/jpeg">
+<label>Excel / CSV data</label><input id="excelFile" type="file" accept=".xlsx,.xls,.csv">
+<div class="hint">Excel: one person per row. Use column headings such as Name, ID, Class, Photo. Photo can be a filename or a publicly accessible URL. For local photos, keep them in a folder and select them below.</div>
+<label>Local photos folder (optional)</label><input id="photoFolder" type="file" accept="image/*" multiple webkitdirectory>
+<h3>2. Card setup</h3>
+<div class="row"><div><label>Width (mm)</label><input id="widthMm" type="number" value="85.6" min="30" max="300"></div><div><label>Height (mm)</label><input id="heightMm" type="number" value="54" min="30" max="300"></div></div>
+<label>Card sides</label><select id="sides"><option value="1">Single side</option><option value="2">Front + Back</option></select>
+<label>Text field to add</label><div class="row"><select id="columnSelect"><option value="">Upload Excel first</option></select><button id="addField" class="secondary" type="button">Add field</button></div>
+<div class="small">Add a field, then adjust its X/Y position, font size and color. Positions are percentages of the card. You can also drag text on the preview.</div>
+<div id="fieldList"></div>
+<div class="actions"><button id="loadBtn" type="button">Load & preview</button><button id="prevBtn" class="secondary" type="button" disabled>Previous</button><button id="nextBtn" class="secondary" type="button" disabled>Next</button></div>
+<div class="status" id="status">Upload a design and Excel file to begin.</div>
+</section>
+<section class="panel">
+<div class="row"><h2 style="margin:0">Card preview</h2><span class="pill" id="counter">No data loaded</span></div>
+<div id="previewWrap"><canvas id="cardCanvas" width="1012" height="638"></canvas></div>
+<div class="actions"><button id="exportPng" disabled>Export individual PNGs (ZIP)</button><button id="exportPdf" disabled>Combined print PDF</button></div>
+<div class="hint">Print PDF uses one card per page at the selected physical size. Individual PNGs are high-resolution card images. Double-sided mode exports front and back as separate files per person.</div>
+<h3>Excel data preview</h3><div id="records" class="small">No spreadsheet loaded.</div>
+</section></main>
+<script>
+const $=id=>document.getElementById(id);
+let rows=[],headers=[],frontImg=null,backImg=null,fields=[],idx=0,photoMap=new Map(),drag=null;
+const canvas=$('cardCanvas'),ctx=canvas.getContext('2d');
+const mmToPx=mm=>Math.round(mm*300/25.4);
+function setStatus(s){$('status').textContent=s}
+function readImage(file){return new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=reject;im.src=URL.createObjectURL(file)})}
+$('frontFile').addEventListener('change',async e=>{if(e.target.files[0]){frontImg=await readImage(e.target.files[0]);draw()}});
+$('backFile').addEventListener('change',async e=>{if(e.target.files[0]){backImg=await readImage(e.target.files[0]);draw()}});
+$('photoFolder').addEventListener('change',e=>{photoMap.clear();for(const f of e.target.files)photoMap.set(f.name.toLowerCase(),f);setStatus(`${photoMap.size} local photos indexed.`)});
+$('excelFile').addEventListener('change',async e=>{
+ const f=e.target.files[0];if(!f)return;
+ try{const buf=await f.arrayBuffer();let wb;
+ if(f.name.toLowerCase().endsWith('.csv'))wb=XLSX.read(new TextDecoder().decode(buf),{type:'string'});
+ else wb=XLSX.read(buf,{type:'array'});
+ const sheet=wb.Sheets[wb.SheetNames[0]];const data=XLSX.utils.sheet_to_json(sheet,{defval:''});
+ rows=data;headers=data.length?Object.keys(data[0]):[];
+ $('columnSelect').innerHTML=headers.map(h=>`<option>${esc(h)}</option>`).join('');
+ $('records').innerHTML=data.length?`<table><thead><tr>${headers.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${data.slice(0,8).map(r=>`<tr>${headers.map(h=>`<td>${esc(r[h])}</td>`).join('')}</tr>`).join('')}</tbody></table><div class="small">${data.length} rows loaded; showing first 8.</div>`:'No rows found.';
+ setStatus(`${rows.length} records loaded. Add fields from the Excel headings, then Load & preview.`);
+ }catch(err){setStatus('Could not read spreadsheet: '+err.message)}
+});
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+$('addField').onclick=()=>{const col=$('columnSelect').value;if(!col)return;fields.push({col,x:8,y:30+fields.length*10,size:32,color:'#172033',side:'front'});renderFields();draw()};
+function renderFields(){
+ $('fieldList').innerHTML=fields.map((f,i)=>`<div class="field"><div><b>${esc(f.col)}</b><div class="small">${f.side} · ${f.size}px</div></div><div><label>X %</label><input type="number" min="0" max="100" value="${f.x}" data-i="${i}" data-k="x"></div><div><label>Y %</label><input type="number" min="0" max="100" value="${f.y}" data-i="${i}" data-k="y"></div><div style="grid-column:1/-1" class="row"><div><label>Font px</label><input type="number" min="8" max="160" value="${f.size}" data-i="${i}" data-k="size"></div><div><label>Color</label><input type="color" value="${f.color}" data-i="${i}" data-k="color"></div><div><label>Side</label><select data-i="${i}" data-k="side"><option value="front" ${f.side==='front'?'selected':''}>Front</option><option value="back" ${f.side==='back'?'selected':''}>Back</option></select></div><button class="secondary" data-del="${i}" type="button">Remove</button></div></div>`).join('');
+ $('fieldList').querySelectorAll('[data-i]').forEach(el=>el.onchange=()=>{fields[+el.dataset.i][el.dataset.k]=el.dataset.k==='color'||el.dataset.k==='side'?el.value:+el.value;renderFields();draw()});
+ $('fieldList').querySelectorAll('[data-del]').forEach(el=>el.onclick=()=>{fields.splice(+el.dataset.del,1);renderFields();draw()});
+}
+function currentImg(side){return side==='back'&&backImg?backImg:frontImg}
+function draw(side='front',record=rows[idx]||{}){
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ const im=currentImg(side);
+ if(im){ctx.drawImage(im,0,0,canvas.width,canvas.height)}else{ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.strokeStyle='#b7c2d5';ctx.setLineDash([10,8]);ctx.strokeRect(8,8,canvas.width-16,canvas.height-16);ctx.setLineDash([]);ctx.fillStyle='#71809a';ctx.font='28px Arial';ctx.fillText('Upload your ID card design',40,70)}
+ fields.filter(f=>f.side===side).forEach(f=>{ctx.fillStyle=f.color;ctx.font=`600 ${f.size}px Arial`;ctx.textBaseline='middle';ctx.fillText(String(record[f.col]??''),f.x/100*canvas.width,f.y/100*canvas.height)});
+ if(side==='front'&&record){const photoCol=headers.find(h=>/^photo(url|name|file)?$/i.test(h));if(photoCol&&record[photoCol])drawPhoto(record[photoCol],record)}
+ $('counter').textContent=rows.length?`Card ${idx+1} / ${rows.length}`:'No data loaded';
+}
+async function drawPhoto(value,record){
+ try{let img;if(/^https?:\/\//i.test(String(value))){img=new Image();img.crossOrigin='anonymous';img.src=value;await img.decode()}else{const file=photoMap.get(String(value).split(/[\\/]/).pop().toLowerCase());if(!file)return;img=await readImage(file)}
+ const x=canvas.width*.72,y=canvas.height*.12,w=canvas.width*.18,h=canvas.height*.28;ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();ctx.drawImage(img,x,y,w,h);ctx.restore();
+ }catch(e){/* Missing or inaccessible photo: keep the rest of the card visible. */}}
+$('loadBtn').onclick=()=>{if(!frontImg){setStatus('Please upload a front-side design first.');return}if(!rows.length){setStatus('Please upload an Excel or CSV file first.');return}
+ const w=mmToPx(+$('widthMm').value||85.6),h=mmToPx(+$('heightMm').value||54);canvas.width=w;canvas.height=h;
+ $('prevBtn').disabled=$('nextBtn').disabled=false;$('exportPng').disabled=$('exportPdf').disabled=false;idx=0;draw();setStatus(`Ready: ${rows.length} cards. Review the preview before exporting.`)};
+$('prevBtn').onclick=()=>{idx=Math.max(0,idx-1);draw()};
+$('nextBtn').onclick=()=>{idx=Math.min(rows.length-1,idx+1);draw()};
+canvas.addEventListener('pointerdown',e=>{const r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*canvas.width,y=(e.clientY-r.top)/r.height*canvas.height;let fs=fields.filter(f=>f.side==='front');let hit=fs.find(f=>Math.abs(f.x/100*canvas.width-x)<90&&Math.abs(f.y/100*canvas.height-y)<45);if(hit)drag=hit;canvas.setPointerCapture(e.pointerId)});
+canvas.addEventListener('pointermove',e=>{if(!drag)return;const r=canvas.getBoundingClientRect();drag.x=Math.max(0,Math.min(100,(e.clientX-r.left)/r.width*100));drag.y=Math.max(0,Math.min(100,(e.clientY-r.top)/r.height*100));renderFields();draw()});
+canvas.addEventListener('pointerup',()=>drag=null);
+function renderCard(record,side){return new Promise(async(resolve,reject)=>{try{const c=document.createElement('canvas');c.width=canvas.width;c.height=canvas.height;const x=c.getContext('2d'),im=currentImg(side);if(im)x.drawImage(im,0,0,c.width,c.height);else{x.fillStyle='white';x.fillRect(0,0,c.width,c.height)}
+ fields.filter(f=>f.side===side).forEach(f=>{x.fillStyle=f.color;x.font=`600 ${f.size}px Arial`;x.textBaseline='middle';x.fillText(String(record[f.col]??''),f.x/100*c.width,f.y/100*c.height)});
+ const pcol=headers.find(h=>/^photo(url|name|file)?$/i.test(h));if(side==='front'&&pcol&&record[pcol]){try{let im2;if(/^https?:\/\//i.test(String(record[pcol]))){im2=new Image();im2.crossOrigin='anonymous';im2.src=record[pcol];await im2.decode()}else{const file=photoMap.get(String(record[pcol]).split(/[\\/]/).pop().toLowerCase());if(file)im2=await readImage(file)}if(im2)x.drawImage(im2,c.width*.72,c.height*.12,c.width*.18,c.height*.28)}catch(e){}}
+ resolve(c.toDataURL('image/png'))}catch(e){reject(e)}})}
+function safeName(s){return String(s||'card').replace(/[^a-z0-9_-]+/gi,'_').slice(0,60)}
+$('exportPng').onclick=async()=>{try{$('exportPng').disabled=true;setStatus('Generating PNG files…');const zip=new JSZip();for(let i=0;i<rows.length;i++){const row=rows[i],name=safeName(row.ID||row.Id||row.Name||`card_${i+1}`);zip.file(`${name}_front.png`,await renderCard(row,'front').then(u=>u.split(',')[1]),{base64:true});if($('sides').value==='2'&&backImg)zip.file(`${name}_back.png`,await renderCard(row,'back').then(u=>u.split(',')[1]),{base64:true});setStatus(`Generating PNGs: ${i+1}/${rows.length}`)}
+ const blob=await zip.generateAsync({type:'blob'});download(blob,'RR_ID_Cards_PNG.zip');setStatus('PNG ZIP ready.');}catch(e){setStatus('Export failed: '+e.message)}finally{$('exportPng').disabled=false}};
+$('exportPdf').onclick=async()=>{try{$('exportPdf').disabled=true;const {jsPDF}=window.jspdf;const w=+$('widthMm').value||85.6,h=+$('heightMm').value||54;const pdf=new jsPDF({orientation:w>=h?'landscape':'portrait',unit:'mm',format:[w,h],compress:true});let first=true;
+ for(let i=0;i<rows.length;i++){const sides=$('sides').value==='2'&&backImg?['front','back']:['front'];for(const side of sides){if(!first)pdf.addPage([w,h],w>=h?'landscape':'portrait');first=false;const data=await renderCard(rows[i],side);pdf.addImage(data,'PNG',0,0,w,h); }setStatus(`Building PDF: ${i+1}/${rows.length}`)}
+ pdf.save('RR_ID_Cards_Print.pdf');setStatus('Combined print PDF downloaded.');}catch(e){setStatus('PDF export failed: '+e.message)}finally{$('exportPdf').disabled=false}};
+function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
+</script></body></html>
